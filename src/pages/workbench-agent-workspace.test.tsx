@@ -629,14 +629,21 @@ describe("@ composer, structured reference identity and reader callbacks", () =>
     expect(document.querySelector('[data-kind="skill"]')?.textContent).toContain("检索笔记");
     expect(turnPosts()).toHaveLength(0);
   });
-  it("drops the @ filter that was not picked when sending", async () => {
+  it("sends the draft verbatim when the picker is still open", async () => {
     show(); await ready(); const input = composer();
     fireEvent.change(input, { target: { value: "解释这份报告 @检索笔", selectionStart: 11 } }); await flush();
     expect(screen.getByRole("listbox", { name: "技能与引用" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "发送" }));
     await waitFor(() => expect(turnPosts()).toHaveLength(1));
-    expect(JSON.parse(String(turnPosts()[0][1]?.body)).message).toBe("解释这份报告");
+    expect(JSON.parse(String(turnPosts()[0][1]?.body)).message).toBe("解释这份报告 @检索笔");
     expect(document.querySelector('[data-kind="skill"]')).toBeNull();
+  });
+  it("sends a bare @ token instead of dropping it", async () => {
+    show(); await ready(); const input = composer();
+    fireEvent.change(input, { target: { value: "@深度研究", selectionStart: 5 } }); await flush();
+    fireEvent.click(screen.getByRole("button", { name: "发送" }));
+    await waitFor(() => expect(turnPosts()).toHaveLength(1));
+    expect(JSON.parse(String(turnPosts()[0][1]?.body)).message).toBe("@深度研究");
   });
   it("sends on Ctrl+Enter instead of picking a skill", async () => {
     show(); await ready(); const input = composer();
@@ -644,7 +651,7 @@ describe("@ composer, structured reference identity and reader callbacks", () =>
     expect(screen.getByRole("listbox", { name: "技能与引用" })).toBeTruthy();
     fireEvent.keyDown(input, { key: "Enter", ctrlKey: true });
     await waitFor(() => expect(turnPosts()).toHaveLength(1));
-    expect(JSON.parse(String(turnPosts()[0][1]?.body)).message).toBe("帮我查笔记");
+    expect(JSON.parse(String(turnPosts()[0][1]?.body)).message).toBe("帮我查笔记 @检索笔");
     expect(document.querySelector('[data-kind="skill"]')).toBeNull();
   });
   it("dismisses the skill picker on an outside click or a second @ click without selecting", async () => {

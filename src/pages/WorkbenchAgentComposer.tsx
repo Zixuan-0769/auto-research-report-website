@@ -53,15 +53,12 @@ export default function WorkbenchAgentComposer(props: WorkbenchAgentComposerProp
     const match = /(?:^|\s)@([^\s@]*)$/u.exec(value.slice(0, caret));
     setMention(match ? { start: caret - match[1].length - 1, end: caret, filter: match[1] } : null); setSelected(0); setBrowsing(false);
   }
-  // Sending must not ship the trigger that was only used to filter the picker.
+  // Sending always ships the draft verbatim. The trigger is only consumed when
+  // the user explicitly picks an option, never as a side effect of pressing send.
   function submit() {
     if (disabled || props.streaming || !composer.text.trim()) return;
-    const trigger = mention ? composer.text.slice(mention.start, mention.end) : "";
-    const strip = !!mention && mention.start !== mention.end && trigger.startsWith("@") && options.length > 0;
-    const text = mention && strip ? composer.text.slice(0, mention.start) + composer.text.slice(mention.end) : composer.text;
     setMention(null);
-    if (strip) props.onChange({ text });
-    props.onSend(text);
+    props.onSend(composer.text);
   }
   function choose(option: MentionOption) {
     if (disabled || option.reason) return;
@@ -83,7 +80,7 @@ export default function WorkbenchAgentComposer(props: WorkbenchAgentComposerProp
         onChange={event => { props.onChange({ text: event.target.value }); detect(event.target.value, event.target.selectionStart); }}
         onClick={() => { if (!mention) return; const caret = textareaRef.current?.selectionStart ?? 0; if (caret < mention.start || caret > mention.end) dismissMention(); }}
         onKeyDown={event => {
-          if (event.nativeEvent.isComposing) return;
+          if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
           if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) { event.preventDefault(); submit(); return; }
           if (mention) {
             if (options.length && ["ArrowDown", "ArrowUp"].includes(event.key)) { event.preventDefault(); setBrowsing(true); setSelected(browsing ? (active + (event.key === "ArrowDown" ? 1 : -1) + options.length) % options.length : (event.key === "ArrowDown" ? 0 : options.length - 1)); return; }
