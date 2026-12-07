@@ -193,12 +193,13 @@
 .wb-agent-workspace .wb-agent-composer { position: relative; min-width: 0; border: 1px solid var(--border-strong, #baccc2); border-radius: .85rem; padding: .5rem .65rem; box-shadow: 0 3px 12px #163c2110; }
 .wb-agent-workspace .wb-agent-composer:focus-within { border-color: var(--brand-primary, #14604d); }
 .wb-agent-workspace .wb-agent-composer textarea { display: block; width: 100%; min-height: 4rem; max-height: 10rem; padding: .5rem .35rem; border: 0; background: transparent; color: var(--ink-primary, #20302d); line-height: 1.6; resize: vertical; }
-.wb-agent-workspace .wb-agent-composer textarea:focus-visible { outline: none; }
+.wb-agent-workspace .wb-agent-composer textarea:focus { outline: 2px solid rgba(20, 96, 77, .16); outline-offset: -2px; border-radius: .55rem; }
 .wb-agent-workspace .wb-agent-reference-bar { display: flex; flex-wrap: wrap; gap: .35rem; max-height: 6rem; overflow-y: auto; overscroll-behavior: contain; }
 .wb-agent-workspace .wb-agent-reference-chip { display: inline-flex; align-items: center; gap: .25rem; min-width: 0; max-width: 100%; padding: .1rem .15rem .1rem .5rem; border: 1px solid var(--border-default, #d0ded5); border-radius: .4rem; background: var(--brand-soft, #eaf4ee); color: var(--brand-primary, #14604d); font-size: .75rem; }
 .wb-agent-workspace .wb-agent-reference-chip > span { min-width: 0; overflow-wrap: anywhere; }
 .wb-agent-workspace .wb-agent-reference-chip[data-kind="section"] { border-style: dashed; }
 .wb-agent-workspace .wb-agent-composer .wb-agent-reference-chip { height: 1.875rem; padding: 0 .2rem 0 .55rem; gap: .15rem; }
+.wb-agent-workspace .wb-agent-composer .wb-agent-reference-chip > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wb-agent-workspace .wb-agent-reference-remove { position: relative; flex: 0 0 auto; width: 1.375rem; height: 1.375rem; min-width: 1.375rem; min-height: 1.375rem; padding: 0; border-radius: 999px; border-color: transparent; background: transparent; color: inherit; font-size: .8125rem; line-height: 1; }
 .wb-agent-workspace .wb-agent-reference-remove::before { content: ""; position: absolute; inset: -7px; border-radius: 999px; }
 .wb-agent-workspace .wb-agent-composer-controls { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .4rem; margin-top: .5rem; }

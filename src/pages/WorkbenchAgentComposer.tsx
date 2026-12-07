@@ -25,19 +25,18 @@ export default function WorkbenchAgentComposer(props: WorkbenchAgentComposerProp
     element.style.height = "auto";
     element.style.height = `${Math.min(200, Math.max(40, element.scrollHeight))}px`;
   }, [composer.text, composer.selectedSkill, composer.references, textareaRef]);
-  // Leaving the picker must not require choosing a skill first, so the inline
-  // trigger that opened it is removed together with the menu.
+  // Closing the picker only closes it: the draft belongs to the user, including
+  // literal @handles that never matched an option.
   function dismissMention(focus = false) {
     if (!mention) return;
-    const trigger = composer.text.slice(mention.start, mention.end);
-    if (mention.start !== mention.end && trigger.startsWith("@")) props.onChange({ text: composer.text.slice(0, mention.start) + composer.text.slice(mention.end) });
     setMention(null);
     if (focus) textareaRef.current?.focus();
   }
   useEffect(() => {
     if (!mention) return;
     const outside = (event: PointerEvent) => { if (!areaRef.current?.contains(event.target as Node)) dismissMention(); };
-    const escape = (event: KeyboardEvent) => { if (event.key === "Escape") { event.preventDefault(); dismissMention(true); } };
+    // Escape also cancels an IME candidate window; leave composition alone.
+    const escape = (event: KeyboardEvent) => { if (event.isComposing || event.keyCode === 229) return; if (event.key === "Escape") { event.preventDefault(); dismissMention(true); } };
     document.addEventListener("pointerdown", outside);
     document.addEventListener("keydown", escape);
     return () => { document.removeEventListener("pointerdown", outside); document.removeEventListener("keydown", escape); };
@@ -58,7 +57,7 @@ export default function WorkbenchAgentComposer(props: WorkbenchAgentComposerProp
   function submit() {
     if (disabled || props.streaming || !composer.text.trim()) return;
     const trigger = mention ? composer.text.slice(mention.start, mention.end) : "";
-    const strip = !!mention && mention.start !== mention.end && trigger.startsWith("@");
+    const strip = !!mention && mention.start !== mention.end && trigger.startsWith("@") && options.length > 0;
     const text = mention && strip ? composer.text.slice(0, mention.start) + composer.text.slice(mention.end) : composer.text;
     setMention(null);
     if (strip) props.onChange({ text });
@@ -74,7 +73,7 @@ export default function WorkbenchAgentComposer(props: WorkbenchAgentComposerProp
   return <div className="wb-agent-compose-area" ref={areaRef} onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) dismissMention(); }}>
     <form className="wb-agent-composer" onSubmit={event => { event.preventDefault(); submit(); }}>
       <div className="wb-agent-reference-bar">
-        {composer.references.map(reference => <span className="wb-agent-reference-chip" data-ref-id={reference.id} data-kind={reference.kind} key={reference.id}><span>{reference.label}</span>
+        {composer.references.map(reference => <span className="wb-agent-reference-chip" data-ref-id={reference.id} data-kind={reference.kind} key={reference.id} title={reference.label}><span>{reference.label}</span>
           <button className="wb-agent-reference-remove" type="button" aria-label={`移除引用：${reference.label}`} onClick={() => props.onChange({ references: composer.references.filter(item => item.id !== reference.id) })}>×</button></span>)}
       </div>
       <label className="wb-sr-only" htmlFor={`${listId}-text`}>消息</label>

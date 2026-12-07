@@ -590,7 +590,37 @@ describe("@ composer, structured reference identity and reader callbacks", () =>
     fireEvent.change(input, { target: { value: "@跨报告", selectionStart: 4 } }); fireEvent.keyDown(input, { key: "Tab" });
     expect(document.querySelector('[data-kind="skill"]')?.textContent).toContain("跨报告对比");
     fireEvent.change(input, { target: { value: "@", selectionStart: 1 } }); fireEvent.keyDown(input, { key: "Escape" });
-    expect(screen.queryByRole("listbox")).toBeNull(); expect(input.value).toBe(""); expect(turnPosts()).toHaveLength(0);
+    expect(screen.queryByRole("listbox")).toBeNull(); expect(input.value).toBe("@"); expect(turnPosts()).toHaveLength(0);
+  });
+  it("keeps a long reference title on one truncated line with the full text in title", async () => {
+    show("/research?project=p1&session=s1&job=j1", { renderReportPanel: reportRenderer }); await ready();
+    act(() => reportSlot!.agent.onSelectSection!(sectionRef)); await flush();
+    fireEvent.click(screen.getByRole("button", { name: "选择技能与引用" }));
+    await flush();
+    fireEvent.click(screen.getAllByRole("option", { name: /@报告/ })[0]);
+    const chip = document.querySelector(".wb-agent-reference-chip") as HTMLElement;
+    expect(chip.getAttribute("title")).toBe("同名报告");
+    expect(chip.querySelector("span")?.textContent).toBe("同名报告");
+  });
+  it("keeps the picker open while an IME composition cancels with Escape", async () => {
+    show(); await ready(); const input = composer();
+    fireEvent.change(input, { target: { value: "@检", selectionStart: 2 } }); await flush();
+    expect(screen.getByRole("listbox", { name: "技能与引用" })).toBeTruthy();
+    fireEvent.keyDown(input, { key: "Escape", isComposing: true });
+    expect(screen.getByRole("listbox", { name: "技能与引用" })).toBeTruthy();
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(screen.queryByRole("listbox")).toBeNull();
+  });
+  it("keeps a literal @ handle that matched no option", async () => {
+    show(); await ready(); const input = composer();
+    fireEvent.change(input, { target: { value: "解释 @torch.compile", selectionStart: 17 } }); await flush();
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(input.value).toBe("解释 @torch.compile");
+    fireEvent.blur(input);
+    expect(input.value).toBe("解释 @torch.compile");
+    fireEvent.click(screen.getByRole("button", { name: "发送" }));
+    await waitFor(() => expect(turnPosts()).toHaveLength(1));
+    expect(JSON.parse(String(turnPosts()[0][1]?.body)).message).toBe("解释 @torch.compile");
   });
   it("only picks a skill on plain Enter without sending", async () => {
     show(); await ready();
