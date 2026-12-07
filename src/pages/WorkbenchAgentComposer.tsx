@@ -8,7 +8,7 @@ export interface WorkbenchAgentComposerProps {
   textareaRef: RefObject<HTMLTextAreaElement | null>; reports: StructuredReferenceChip[]; sections: StructuredReferenceChip[];
   onChange: (patch: Partial<AgentWorkspaceState["composer"]>) => void;
   onSelectSkill: (skill: AgentSkillName) => void; onAddReference: (reference: StructuredReferenceChip) => void;
-  onSend: () => void; onCancelTurn: () => void;
+  onSend: (text?: string) => void; onCancelTurn: () => void;
   settings: ProjectKnowledgeSettings;
 }
 type MentionOption = { id: string; label: string; description?: string; group: "操作" | "引用"; reason?: string; skill?: AgentSkillName; reference?: StructuredReferenceChip };
@@ -54,6 +54,16 @@ export default function WorkbenchAgentComposer(props: WorkbenchAgentComposerProp
     const match = /(?:^|\s)@([^\s@]*)$/u.exec(value.slice(0, caret));
     setMention(match ? { start: caret - match[1].length - 1, end: caret, filter: match[1] } : null); setSelected(0); setBrowsing(false);
   }
+  // Sending must not ship the trigger that was only used to filter the picker.
+  function submit() {
+    if (disabled || props.streaming || !composer.text.trim()) return;
+    const trigger = mention ? composer.text.slice(mention.start, mention.end) : "";
+    const strip = !!mention && mention.start !== mention.end && trigger.startsWith("@");
+    const text = mention && strip ? composer.text.slice(0, mention.start) + composer.text.slice(mention.end) : composer.text;
+    setMention(null);
+    if (strip) props.onChange({ text });
+    props.onSend(text);
+  }
   function choose(option: MentionOption) {
     if (disabled || option.reason) return;
     if (mention && mention.start !== mention.end) props.onChange({ text: composer.text.slice(0, mention.start) + composer.text.slice(mention.end) });
@@ -62,7 +72,7 @@ export default function WorkbenchAgentComposer(props: WorkbenchAgentComposerProp
     setMention(null); textareaRef.current?.focus();
   }
   return <div className="wb-agent-compose-area" ref={areaRef} onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) dismissMention(); }}>
-    <form className="wb-agent-composer" onSubmit={event => { event.preventDefault(); if (!disabled && !props.streaming && composer.text.trim()) { setMention(null); props.onSend(); } }}>
+    <form className="wb-agent-composer" onSubmit={event => { event.preventDefault(); submit(); }}>
       <div className="wb-agent-reference-bar">
         {composer.references.map(reference => <span className="wb-agent-reference-chip" data-ref-id={reference.id} data-kind={reference.kind} key={reference.id}><span>{reference.label}</span>
           <button className="wb-agent-reference-remove" type="button" aria-label={`移除引用：${reference.label}`} onClick={() => props.onChange({ references: composer.references.filter(item => item.id !== reference.id) })}>×</button></span>)}
@@ -75,11 +85,11 @@ export default function WorkbenchAgentComposer(props: WorkbenchAgentComposerProp
         onClick={() => { if (!mention) return; const caret = textareaRef.current?.selectionStart ?? 0; if (caret < mention.start || caret > mention.end) dismissMention(); }}
         onKeyDown={event => {
           if (event.nativeEvent.isComposing) return;
+          if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) { event.preventDefault(); submit(); return; }
           if (mention) {
             if (options.length && ["ArrowDown", "ArrowUp"].includes(event.key)) { event.preventDefault(); setBrowsing(true); setSelected(browsing ? (active + (event.key === "ArrowDown" ? 1 : -1) + options.length) % options.length : (event.key === "ArrowDown" ? 0 : options.length - 1)); return; }
-            if (options.length && (browsing || options.length === 1) && ["Enter", "Tab"].includes(event.key)) { event.preventDefault(); choose(options[active]); return; }
+            if (options.length && (browsing || options.length === 1) && !event.ctrlKey && !event.metaKey && ["Enter", "Tab"].includes(event.key)) { event.preventDefault(); choose(options[active]); return; }
           }
-          if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) { event.preventDefault(); if (!disabled && !props.streaming && composer.text.trim()) { setMention(null); props.onSend(); } }
         }} />
       {mention && <div id={listId} className="wb-agent-mention-menu" role="listbox" aria-label="技能与引用">
         {options.length ? ["操作", "引用"].map(group => <div role="group" aria-label={group} key={group}><p className="wb-agent-mention-group-label">{group}</p>{options.map((option, index) => option.group === group && <button type="button" role="option" id={`${listId}-${index}`} key={option.id}

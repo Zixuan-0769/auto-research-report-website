@@ -592,6 +592,31 @@ describe("@ composer, structured reference identity and reader callbacks", () =>
     fireEvent.change(input, { target: { value: "@", selectionStart: 1 } }); fireEvent.keyDown(input, { key: "Escape" });
     expect(screen.queryByRole("listbox")).toBeNull(); expect(input.value).toBe(""); expect(turnPosts()).toHaveLength(0);
   });
+  it("only picks a skill on plain Enter without sending", async () => {
+    show(); await ready();
+    fireEvent.change(composer(), { target: { value: "@检索笔", selectionStart: 4 } }); await flush();
+    fireEvent.keyDown(composer(), { key: "Enter" });
+    expect(document.querySelector('[data-kind="skill"]')?.textContent).toContain("检索笔记");
+    expect(turnPosts()).toHaveLength(0);
+  });
+  it("drops the @ filter that was not picked when sending", async () => {
+    show(); await ready(); const input = composer();
+    fireEvent.change(input, { target: { value: "解释这份报告 @检索笔", selectionStart: 11 } }); await flush();
+    expect(screen.getByRole("listbox", { name: "技能与引用" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "发送" }));
+    await waitFor(() => expect(turnPosts()).toHaveLength(1));
+    expect(JSON.parse(String(turnPosts()[0][1]?.body)).message).toBe("解释这份报告");
+    expect(document.querySelector('[data-kind="skill"]')).toBeNull();
+  });
+  it("sends on Ctrl+Enter instead of picking a skill", async () => {
+    show(); await ready(); const input = composer();
+    fireEvent.change(input, { target: { value: "帮我查笔记 @检索笔", selectionStart: 10 } }); await flush();
+    expect(screen.getByRole("listbox", { name: "技能与引用" })).toBeTruthy();
+    fireEvent.keyDown(input, { key: "Enter", ctrlKey: true });
+    await waitFor(() => expect(turnPosts()).toHaveLength(1));
+    expect(JSON.parse(String(turnPosts()[0][1]?.body)).message).toBe("帮我查笔记");
+    expect(document.querySelector('[data-kind="skill"]')).toBeNull();
+  });
   it("dismisses the skill picker on an outside click or a second @ click without selecting", async () => {
     show(); await ready();
     fireEvent.click(screen.getByRole("button", { name: "选择技能与引用" }));
