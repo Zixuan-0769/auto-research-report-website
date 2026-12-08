@@ -204,6 +204,7 @@ def build_agent_runtime_router(
     disconnect_grace_seconds=15.0,
     research_draft_creator=None,
     tree_cache=None,
+    public_daily_provider=None,
     revocation_recorder=None,
 ) -> APIRouter:
     service = AgentRuntimeService(
@@ -222,6 +223,7 @@ def build_agent_runtime_router(
         disconnect_grace_seconds=disconnect_grace_seconds,
         research_draft_creator=research_draft_creator,
         tree_cache=tree_cache,
+        public_daily_provider=public_daily_provider,
         revocation_recorder=revocation_recorder,
     )
     router = APIRouter(prefix="/api/agent", route_class=AgentRoute)
@@ -356,6 +358,16 @@ def build_agent_runtime_router(
         body = await strict_body(request, {"title"}, {"title"})
         return service.sessions.rename(owner, session_id, body["title"], epoch, session_hash)
 
+    @router.patch("/sessions/{session_id}/project")
+    async def move_session(session_id: str, request: Request, member=Depends(member_dependency)):
+        owner, _, _ = authenticate(request, member)
+        if request.query_params:
+            raise fail("invalid_request")
+        service.session(owner, session_id)
+        _, epoch, session_hash = authenticate(request, member, write=True)
+        body = await strict_body(request, {"studyId"}, {"studyId"})
+        return service.sessions.move(owner, session_id, body["studyId"], epoch, session_hash)
+
     @router.delete("/sessions/{session_id}")
     async def delete_session(session_id: str, request: Request, member=Depends(member_dependency)):
         owner, _, _ = authenticate(request, member)
@@ -435,6 +447,17 @@ def build_agent_runtime_router(
         authenticate(request, member)
         service.revalidate_turn_payload(owner, result)
         return JSONResponse(result)
+
+    @router.get("/turns/{turn_id}/sources")
+    async def retrieval_sources(turn_id: str, request: Request, member=Depends(member_dependency)):
+        from .retrieval_history import turn_sources
+
+        owner, _, _ = authenticate(request, member)
+        if request.query_params:
+            raise fail("invalid_request")
+        service.turn_payload(owner, turn_id)
+        authenticate(request, member)
+        return JSONResponse(turn_sources(service, owner, turn_id))
 
     @router.get("/turns/{turn_id}/events")
     @router.post("/turns/{turn_id}/events")
