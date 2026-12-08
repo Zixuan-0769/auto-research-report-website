@@ -271,9 +271,15 @@ describe("Phase 2C live create_app HTTP/SSE full stack", () => {
     expect((await memory.setSessionMemoryMode(v4.viewerSession, { memoryMode: "confirm_first", consentVersion: null })).memoryMode).toBe("confirm_first");
   });
   it("revokes the actual cookie with /api/session/logout and clears mounted private UI on subsequent SSE/API 401", async () => {
-    const app = mountWorkbench(`/research?project=${v4.studyId}&session=${v4.sessionId}&job=${v4.reports[0]}`); await readyAgent(LIVE_UI_TIMEOUT); await screen.findByRole("article", { name: "结构化报告" });
-    fireEvent.change(composer(), { target: { value: "Private unsent live draft" } }); const active = clients(app.state().api);
-    const created = await active.agent.createTurn(v4.sessionId, { message: "Question after logout" }, { idempotencyKey: crypto.randomUUID() });
+    // Other scenarios append turns to the shared session. Give logout its own conversation.
+    const session = await clients().agent.createSession({ studyId: v4.studyId, title: "Logout cleanup" });
+    const app = mountWorkbench(`/research?project=${v4.studyId}&session=${session.sessionId}&job=${v4.reports[0]}`);
+    await screen.findByRole("article", { name: "结构化报告" }, { timeout: LIVE_UI_TIMEOUT });
+    await waitFor(() => expect(composer().disabled).toBe(false), { timeout: LIVE_UI_TIMEOUT });
+    fireEvent.change(composer(), { target: { value: "Private unsent live draft" } });
+    expect(composer().value).toBe("Private unsent live draft");
+    const active = clients(app.state().api);
+    const created = await active.agent.createTurn(session.sessionId, { message: "Question after logout" }, { idempotencyKey: crypto.randomUUID() });
     const response = await jar.fetch("/api/session/logout", { method: "POST", headers: { "X-CSRF-Token": app.state().api.getCsrfToken(), "Content-Type": "application/json" }, body: "{}" });
     expect(response.status).toBe(204); await response.arrayBuffer();
     const handle = active.stream.streamTurn(created.turnId);
