@@ -116,6 +116,7 @@ export type AgentWorkspaceAction =
   | { type: "READER"; patch: Partial<AgentWorkspaceState["reader"]> }
   | { type: "SELECT_PROJECT"; projectId: string | null; legacyConversationId?: string }
   | { type: "SELECT_SESSION"; sessionId: string; projectId: string | null }
+  | { type: "MOVE_SESSION_DRAFT"; sessionId: string; projectId: string }
   | { type: "FORGET_DRAFTS"; projectId: string }
   | { type: "FORGET_DRAFTS"; sessionId: string }
   | { type: "TOGGLE_PROJECT"; projectId: string }
@@ -282,6 +283,11 @@ export function agentWorkspaceReducer(state: AgentWorkspaceState, action: AgentW
     case "READER": return { ...state, reader: { ...state.reader, ...action.patch } };
     case "SELECT_PROJECT": return selectContext(state, action.projectId, null, action.legacyConversationId ? `legacy:${action.legacyConversationId}` : "project");
     case "SELECT_SESSION": return selectContext(state, action.projectId, action.sessionId);
+    case "MOVE_SESSION_DRAFT": {
+      const page = `session:${action.sessionId}`;
+      return { ...state, parkedDrafts: state.parkedDrafts.map(draft =>
+        draft.page === page ? { ...draft, projectId: action.projectId } : draft) };
+    }
     case "FORGET_DRAFTS": return { ...state, parkedDrafts: state.parkedDrafts.filter(draft => "sessionId" in action
       ? draft.page !== `session:${action.sessionId}` : draft.projectId !== action.projectId) };
     case "TOGGLE_PROJECT": {

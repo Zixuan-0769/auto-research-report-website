@@ -285,6 +285,60 @@ describe("issue 185 existing session project management", () => {
     expect(JSON.parse(String(calls("/api/agent/sessions/solo/project", "PATCH")[0][1]?.body))).toEqual({ studyId: "p2" });
     openSources(); await flush(); expect(allSourceSwitches().every(control => !(control as HTMLInputElement).disabled)).toBe(true);
   });
+  it.each([true, false])("keeps the original draft and reference across move, retry and return (active=%s)", async active => {
+    show("/research?project=p1&session=s1&job=j1"); await ready();
+    const button = (name: string) => screen.getByRole("button", { name });
+    const openMove = (destination: string) => {
+      fireEvent.click(button("对话操作：A 第一对话"));
+      fireEvent.click(screen.getByRole("menuitem", { name: "移入项目：A 第一对话" }));
+      fireEvent.change(screen.getByRole("combobox", { name: "目标项目" }), { target: { value: destination } });
+    };
+    fireEvent.click(button("选择技能与引用"));
+    fireEvent.click(screen.getByRole("option", { name: "@检索笔记" }));
+    fireEvent.click(button("选择技能与引用"));
+    fireEvent.click(screen.getAllByRole("option", { name: "@报告：同名报告" })[0]);
+    const referenceId = document.querySelector(".wb-agent-composer [data-ref-id]")!.getAttribute("data-ref-id");
+    fireEvent.change(composer(), { target: { value: "跨项目核对原报告" } });
+    if (!active) {
+      fireEvent.click(button("A 第二对话")); await flush();
+      fireEvent.change(composer(), { target: { value: "第二个会话的草稿" } });
+    }
+
+    const move = vi.spyOn(WorkbenchAgentApi.prototype, "moveSession").mockRejectedValueOnce(new AgentApiError("冲突", "state_conflict", 409));
+    openMove("p2"); fireEvent.click(button("确认移入"));
+    await screen.findByText(/对话正在处理回答或已归档/);
+    expect(details.s1.studyId).toBe("p1");
+    expect(composer().value).toBe(active ? "跨项目核对原报告" : "第二个会话的草稿");
+    move.mockRestore(); fireEvent.click(button("确认移入"));
+    await screen.findByText("已移入项目「Project B」");
+    expect(details.s1.studyId).toBe("p2");
+    if (!active) {
+      expect(composer().value).toBe("第二个会话的草稿");
+      fireEvent.click(button("A 第一对话")); await flush();
+    }
+    expect(composer().value).toBe("跨项目核对原报告");
+    expect(button("移除技能：检索笔记")).toBeTruthy();
+    expect(document.querySelector(".wb-agent-composer [data-ref-id]")?.getAttribute("data-ref-id")).toBe(referenceId);
+
+    // Delete the previous owner while S1 is parked, before it can be opened there again.
+    fireEvent.click(button("B 对话")); await flush();
+    if (active) {
+      openMove("p1"); fireEvent.click(button("确认移入"));
+      await screen.findByText("已移入项目「Project A」");
+    }
+    fireEvent.click(button(active ? "项目操作：Project B" : "项目操作：Project A"));
+    fireEvent.click(screen.getByRole("menuitem", { name: "删除项目" }));
+    fireEvent.click(button("确认删除"));
+    await waitFor(() => expect(api.deleteStudy).toHaveBeenCalledWith(active ? "p2" : "p1"));
+    await flush();
+    fireEvent.click(button("A 第一对话")); await flush();
+    expect(composer().value).toBe("跨项目核对原报告");
+    fireEvent.click(button("发送")); await waitFor(() => expect(turnPosts()).toHaveLength(1));
+    const payload = JSON.parse(String(turnPosts()[0][1]?.body));
+    expect(payload.tool).toBe("note_lookup");
+    expect(payload.references).toHaveLength(1);
+    expect(payload.references[0]).toMatchObject({ id: referenceId, studyId: "p1", reportId: "j1" });
+  });
   it("reuses the newly created project when the first migration fails", async () => {
     const move = vi.spyOn(WorkbenchAgentApi.prototype, "moveSession").mockRejectedValueOnce(new AgentApiError("当前回答尚未完成", "state_conflict", 409));
     show("/research?session=solo"); await ready(); openSources(); fireEvent.click(screen.getByRole("button", { name: "移入项目" }));
@@ -1579,6 +1633,23 @@ describe("state-machine isolation, idempotence and XSS safety", () => {
     return agentWorkspaceReducer(state, { type: "TURN_START", turn: { turnId: "t1", sessionId: "s1", state: "running" } });
   }
   const event = (type: AgentSSEEventType, payload: unknown, seq = 1): AgentSSEEvent => ({ id: `t1:${seq}`, v: 1, turnId: "t1", seq, at: stamp, event: type, payload }) as AgentSSEEvent;
+  it("preserves source metadata when the old project is deleted and purges drafts with their new owner", () => {
+    const composer = { text: "原报告的章节", references: [sectionRef], selectedSkill: "note_lookup" as const };
+    const parked = {
+      ...createInitialAgentWorkspaceState(),
+      parkedDrafts: [
+        { projectId: "p1", page: "session:s1", composer },
+        { projectId: "p1", page: "project", composer },
+        { projectId: "p1", page: "legacy:c1", composer },
+      ],
+    };
+    const moved = agentWorkspaceReducer(parked, { type: "MOVE_SESSION_DRAFT", sessionId: "s1", projectId: "p2" });
+    const remaining = agentWorkspaceReducer(moved, { type: "FORGET_DRAFTS", projectId: "p1" });
+    expect(remaining.parkedDrafts).toEqual([{ projectId: "p2", page: "session:s1", composer }]);
+    expect(agentWorkspaceReducer(remaining, { type: "SELECT_SESSION", sessionId: "s1", projectId: "p2" }).composer).toEqual(composer);
+    expect(agentWorkspaceReducer(remaining, { type: "FORGET_DRAFTS", projectId: "p2" }).parkedDrafts).toEqual([]);
+    expect(agentWorkspaceReducer(remaining, { type: "FORGET_DRAFTS", sessionId: "s1" }).parkedDrafts).toEqual([]);
+  });
   it("RESET_ALL removes every private field from workbench-agent-state", () => {
     let state = runningState(); state = agentWorkspaceReducer(state, { type: "SSE_EVENT", event: event("message.delta", { messageId: "a1", text: "RESET_PRIVATE_ANSWER" }) });
     state = agentWorkspaceReducer(state, { type: "COMPOSER", patch: { text: "RESET_PRIVATE_DRAFT", references: [sectionRef], selectedSkill: "research_query" } });

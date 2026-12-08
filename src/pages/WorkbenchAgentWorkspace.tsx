@@ -1156,6 +1156,7 @@ function AgentWorkspaceSession(props: WorkbenchAgentWorkspaceProps) {
         dispatch({ type: "PATCH", patch: { projects: [...current.current.projects.filter(item => item.id !== project!.id), project] } });
       }
       const item = await request(signal => agentApi.moveSession(target.sessionId, project.id, signal));
+      dispatch({ type: "MOVE_SESSION_DRAFT", sessionId: item.sessionId, projectId: project.id });
       readVersions.current.index++;
       const detail = current.current.sessionDetail;
       dispatch({ type: "PATCH", patch: { sessions: current.current.sessions.map(old => old.sessionId === item.sessionId ? item : old),
