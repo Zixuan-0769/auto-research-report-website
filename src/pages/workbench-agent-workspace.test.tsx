@@ -510,6 +510,83 @@ describe("workbench layout and navigation", () => {
 });
 
 describe("project tree, isolation, settings, usage and viewer permissions", () => {
+  it.each(["unsent", "quota", "network"] as const)("restores the %s composer after leaving its conversation (#176)", async scenario => {
+    show(); await ready();
+    const button = (name: string) => screen.getByRole("button", { name });
+    const snapshot = () => ({
+      text: composer().value,
+      skill: !!screen.queryByRole("button", { name: "移除技能：检索笔记" }),
+      reference: !!screen.queryByRole("button", { name: "移除引用：同名报告" }),
+    });
+    const draft = { text: "核对这份报告", skill: true, reference: true };
+    fireEvent.click(button("选择技能与引用")); fireEvent.click(screen.getByRole("option", { name: "@检索笔记" }));
+    fireEvent.click(button("选择技能与引用")); fireEvent.click(screen.getAllByRole("option", { name: "@报告：同名报告" })[0]);
+    fireEvent.change(composer(), { target: { value: draft.text } });
+    if (scenario !== "unsent") {
+      intercept = (path, init) => {
+        if (!path.endsWith("/turns") || init.method !== "POST") return;
+        if (scenario === "network") throw new TypeError("connection lost");
+        return json({ detail: { code: "quota_exceeded" } }, 429);
+      };
+      fireEvent.click(button("发送"));
+      await screen.findByRole("heading", { name: scenario === "quota" ? "达到使用上限" : "已提交，正在确认" });
+    }
+    openSources(); fireEvent.click(button("关闭可用资料"));
+    expect(snapshot()).toEqual(draft);
+    if (scenario === "quota") {
+      fireEvent.click(button("项目操作：Project B")); fireEvent.click(screen.getByRole("menuitem", { name: /可用资料/ }));
+      fireEvent.click(button("关闭可用资料"));
+    } else {
+      fireEvent.click(button("A 第二对话"));
+    }
+    await flush();
+    expect(snapshot()).toEqual({ text: "", skill: false, reference: false });
+    fireEvent.change(composer(), { target: { value: "另一份草稿" } });
+    fireEvent.click(button("A 第一对话")); await flush();
+    expect(snapshot()).toEqual(draft);
+    expect(turnPosts()).toHaveLength(scenario === "unsent" ? 0 : 1);
+    if (scenario === "network") expect(composer().disabled).toBe(true);
+    if (scenario === "quota") {
+      intercept = undefined;
+      fireEvent.click(button("发送")); await waitFor(() => expect(turnPosts()).toHaveLength(2));
+      expect(turnPosts()[1][1]?.body).toEqual(turnPosts()[0][1]?.body);
+    }
+  });
+  it("keeps an unsent project draft separate from a newly created conversation (#176)", async () => {
+    show("/research?project=p1"); await ready();
+    fireEvent.change(composer(), { target: { value: "项目中的未发送问题" } });
+    fireEvent.click(screen.getByRole("button", { name: "新建对话" }));
+    await waitFor(() => expect(screen.getByTestId("location").textContent).toContain("session=new1"));
+    expect(composer().value).toBe("");
+    fireEvent.click(screen.getByRole("button", { name: "Project A" })); await flush();
+    expect(composer().value).toBe("项目中的未发送问题");
+    fireEvent.click(screen.getByRole("button", { name: "发送" })); await waitFor(() => expect(turnPosts()).toHaveLength(1));
+    await flush(); expect(composer().value).toBe("");
+    fireEvent.click(screen.getByRole("button", { name: "Project A" })); await flush();
+    expect(composer().value).toBe("");
+  });
+  it("retains the draft's exact report reference after browsing a different report and switching projects (#176)", async () => {
+    show("/research?project=p1&session=s1&job=j1"); await ready();
+    const button = (name: string) => screen.getByRole("button", { name });
+    fireEvent.click(button("选择技能与引用")); fireEvent.click(screen.getByRole("option", { name: "@检索笔记" }));
+    fireEvent.click(button("选择技能与引用")); fireEvent.click(screen.getAllByRole("option", { name: "@报告：同名报告" })[0]);
+    const referenceId = document.querySelector(".wb-agent-composer [data-ref-id]")!.getAttribute("data-ref-id");
+    expect(referenceId).toMatch(/^report:j1/);
+    fireEvent.change(composer(), { target: { value: "核对第一份报告" } });
+    fireEvent.change(screen.getByRole("combobox", { name: "项目报告" }), { target: { value: "j2" } });
+    await waitFor(() => expect(api.report).toHaveBeenCalledWith("p1", "j2", "html", expect.any(AbortSignal)));
+    fireEvent.click(button("收起报告"));
+    fireEvent.click(button("B 对话")); await flush(); expect(composer().value).toBe("");
+    fireEvent.click(button("A 第一对话")); await ready();
+    expect(composer().value).toBe("核对第一份报告");
+    expect(button("移除技能：检索笔记")).toBeTruthy();
+    expect(document.querySelector(".wb-agent-composer [data-ref-id]")?.getAttribute("data-ref-id")).toBe(referenceId);
+    fireEvent.change(composer(), { target: { value: "继续编辑第一份报告的问题" } });
+    fireEvent.click(button("发送")); await waitFor(() => expect(turnPosts()).toHaveLength(1));
+    const input = JSON.parse(String(turnPosts()[0][1]?.body));
+    expect(input.message).toBe("继续编辑第一份报告的问题"); expect(input.tool).toBe("note_lookup");
+    expect(input.references).toHaveLength(1); expect(input.references[0]).toMatchObject({ id: referenceId, reportId: "j1", studyId: "p1" });
+  });
   it("renders project threads and standalone sessions, and collapses/searches groups", async () => {
     show(); await ready();
     expect(screen.getByRole("button", { name: "A 第一对话" })).toBeTruthy(); expect(screen.getByRole("button", { name: "A 第二对话" })).toBeTruthy();
@@ -1344,7 +1421,7 @@ describe("state-machine isolation, idempotence and XSS safety", () => {
     state = agentWorkspaceReducer(state, { type: "SSE_EVENT", event: event("memory.proposed", { proposalId: "m1", body: "RESET_PRIVATE_MEMORY" }, 2) });
     const reset = agentWorkspaceReducer(state, { type: "RESET_ALL" }); expect(reset).toEqual(createInitialAgentWorkspaceState()); expect(JSON.stringify(reset)).not.toContain("RESET_PRIVATE");
   });
-  it.each(["SELECT_PROJECT", "SELECT_SESSION", "START_NEW_SESSION"] as const)("%s clears project references, messages, research cards, draft and reader context", type => {
+  it.each(["SELECT_PROJECT", "SELECT_SESSION"] as const)("%s clears project references, messages, research cards, draft and reader context", type => {
     const state: AgentWorkspaceState = { ...runningState(), composer: { text: "private A", references: [sectionRef], selectedSkill: "research_query" }, researchCards: [researchCard()],
       localDraftResearchCard: { projectId: "p1", query: "private A research", days: 30 }, reader: { ...createInitialAgentWorkspaceState().reader, knownSections: [sectionRef], projectJobs: jobs, job: report(), open: true } };
     const next = agentWorkspaceReducer(state, type === "SELECT_SESSION" ? { type, projectId: "p2", sessionId: "s3" } : { type, projectId: "p2" });
@@ -2361,9 +2438,26 @@ describe("Issue 190 immutable selected skill badges", () => {
   });
   it.each(Object.entries(AGENT_SKILL_LABELS))("restores the original %s Chinese label when re-editing a non-retryable cancelled request", async (skill, label) => {
     seedSkill("cancelled", skill as AgentTurn["requestedSkill"]); show(); await ready(); chooseSkill("检索笔记");
+    vi.spyOn(window, "confirm").mockReturnValue(true);
     fireEvent.click(screen.getByRole("button", { name: "重新编辑" }));
     expect(composer().value).toBe("持久技能问题"); expect(screen.getByRole("button", { name: `移除技能：${label}` })).toBeTruthy();
     expect(within(userRow("skill-history")).getByLabelText(`技能：${label}`)).toBeTruthy(); expect(turnPosts()).toHaveLength(0);
+  });
+  it("warns before re-editing a failed request would replace another draft (#176)", async () => {
+    const turn = seedSkill("failed", "decompose_report");
+    turn.references = [sectionRef];
+    show(); await ready(); chooseSkill("检索笔记");
+    fireEvent.change(composer(), { target: { value: "刚写好的另一个问题" } });
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    const edit = screen.getByRole("button", { name: "重新编辑" });
+    fireEvent.click(edit);
+    expect(composer().value).toBe("刚写好的另一个问题"); expect(confirm).toHaveBeenCalledOnce();
+    expect(screen.getByRole("button", { name: "移除技能：检索笔记" })).toBeTruthy();
+    confirm.mockReturnValue(true); fireEvent.click(edit);
+    expect(composer().value).toBe("持久技能问题");
+    expect(screen.getByRole("button", { name: "移除技能：拆解报告" })).toBeTruthy();
+    expect(document.querySelector(`.wb-agent-composer [data-ref-id="${sectionRef.id}"]`)).toBeTruthy();
+    expect(turnPosts()).toHaveLength(0);
   });
 });
 
